@@ -18,7 +18,7 @@ jobs:
       - name: Unit tests
         run: node test/memory.test.js
       - name: Build the install tarball
-        run: npm pack --pack-destination dist
+        run: mkdir -p dist && npm pack --pack-destination dist
       - name: Attach it to the GitHub release
         uses: softprops/action-gh-release@v2
         with:
