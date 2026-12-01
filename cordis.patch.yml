@@ -1,0 +1,4 @@
+- insert:
+    - id: hotcold-memory
+      name: 'dsh-hotcold-memory'
+      config: {}

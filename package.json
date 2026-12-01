@@ -1,0 +1,52 @@
+{
+  "name": "dsh-hotcold-memory",
+  "version": "0.2.0",
+  "type": "module",
+  "description": "Hot/cold layered companion memory for DeepSeek Harness: archive every turn, cool old events down, inject a budgeted 1600-token snapshot, and recall from the cold store only when the user gives a cue.",
+  "license": "MIT",
+  "icon": "./icon.svg",
+  "main": "./index.js",
+  "exports": {
+    ".": "./index.js",
+    "./package.json": "./package.json",
+    "./locale/*.json": "./locale/*.json",
+    "./lib/*.js": "./lib/*.js"
+  },
+  "files": [
+    "index.js",
+    "lib",
+    "locale",
+    "docs",
+    "icon.svg",
+    "cordis.patch.yml",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "node test/memory.test.js",
+    "simulate": "node test/simulate.mjs",
+    "pack:check": "npm pack --dry-run"
+  },
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "memory",
+    "companion",
+    "hotcold",
+    "token-saving"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tekon2003/dsh-hotcold-memory.git"
+  },
+  "homepage": "https://github.com/tekon2003/dsh-hotcold-memory#readme",
+  "bugs": {
+    "url": "https://github.com/tekon2003/dsh-hotcold-memory/issues"
+  },
+  "author": "tekon2003"
+}

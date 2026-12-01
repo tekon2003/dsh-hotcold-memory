@@ -1,0 +1,30 @@
+name: publish-npm
+
+# Optional. Runs only when you ask for it, or when a v* tag is pushed with an
+# NPM_TOKEN secret configured. Without the secret this workflow fails at the
+# publish step and nothing is published.
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  publish:
+    if: vars.PUBLISH_NPM == 'true' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      - name: Unit tests
+        run: node test/memory.test.js
+      - name: Publish
+        run: npm publish --access public --provenance
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

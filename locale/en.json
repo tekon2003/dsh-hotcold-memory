@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Layered Memory",
+    "description": "Archives every turn, cools old events into a cold store, and injects only a budgeted <=1600-token hot snapshot per request; cold memories are recalled only when the user gives a place, person, object or time cue. Run /memory for status, /memory dump for recent archives, /memory rebuild to rebuild from the raw archive. Everything stays local in $DSH_HOME/companion-memory; delete that directory to wipe it. Disabling the plugin stops archiving and injection but keeps stored data.",
+    "detail": "docs/DETAIL.md"
+  }
+}

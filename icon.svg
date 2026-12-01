@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none" role="img" aria-label="Layered memory">
+  <defs>
+    <linearGradient id="top" x1="12" y1="14" x2="52" y2="26" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FF7A59"/>
+      <stop offset="1" stop-color="#FFB648"/>
+    </linearGradient>
+    <linearGradient id="mid" x1="12" y1="27" x2="52" y2="39" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#7A8BFF" stop-opacity=".95"/>
+      <stop offset="1" stop-color="#9FD0FF" stop-opacity=".95"/>
+    </linearGradient>
+    <linearGradient id="bot" x1="12" y1="40" x2="52" y2="52" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#4C6FFF" stop-opacity=".55"/>
+      <stop offset="1" stop-color="#7BE0D0" stop-opacity=".55"/>
+    </linearGradient>
+  </defs>
+  <rect x="10" y="12" width="44" height="12" rx="6" fill="url(#top)"/>
+  <rect x="10" y="28" width="44" height="12" rx="6" fill="url(#mid)"/>
+  <rect x="10" y="44" width="44" height="8" rx="4" fill="url(#bot)"/>
+  <circle cx="46" cy="18" r="2.4" fill="#fff" fill-opacity=".92"/>
+  <circle cx="18" cy="34" r="1.8" fill="#fff" fill-opacity=".75"/>
+  <path d="M27 48h10" stroke="#fff" stroke-opacity=".65" stroke-width="2" stroke-linecap="round"/>
+</svg>

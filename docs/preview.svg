@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="300" viewBox="0 0 640 300" role="img" aria-label="Three memory layers: a warm hot layer on top, a violet layer in the middle, and a deep blue cold store at the bottom; a cue arrow curves from the bottom layer back up to the top.">
+  <defs>
+    <linearGradient id="hot" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#ffb26b"/>
+      <stop offset="1" stop-color="#ff7a59"/>
+    </linearGradient>
+    <linearGradient id="warm" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#9aa4ff"/>
+      <stop offset="1" stop-color="#6d7bf0"/>
+    </linearGradient>
+    <linearGradient id="cold" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#4b78bd"/>
+      <stop offset="1" stop-color="#2c4a7e"/>
+    </linearGradient>
+    <linearGradient id="cue" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#ffd166"/>
+      <stop offset="1" stop-color="#f0a63c"/>
+    </linearGradient>
+  </defs>
+
+  <!-- budget bar: what actually enters the request -->
+  <rect x="150" y="34" width="320" height="7" rx="3.5" fill="url(#hot)" opacity="0.55"/>
+
+  <!-- hot layer -->
+  <rect x="150" y="56" width="320" height="46" rx="22" fill="url(#hot)"/>
+  <circle cx="206" cy="79" r="7" fill="#fff" opacity="0.92"/>
+  <circle cx="252" cy="79" r="5" fill="#fff" opacity="0.7"/>
+  <circle cx="410" cy="79" r="6" fill="#fff" opacity="0.8"/>
+
+  <!-- warm layer -->
+  <rect x="110" y="122" width="400" height="46" rx="22" fill="url(#warm)" opacity="0.92"/>
+  <circle cx="176" cy="145" r="6" fill="#fff" opacity="0.75"/>
+  <circle cx="228" cy="145" r="4.5" fill="#fff" opacity="0.55"/>
+  <circle cx="446" cy="145" r="5.5" fill="#fff" opacity="0.65"/>
+
+  <!-- cold store -->
+  <rect x="70" y="188" width="480" height="46" rx="22" fill="url(#cold)" opacity="0.72"/>
+  <rect x="70" y="188" width="480" height="46" rx="22" fill="none" stroke="#cfe3ff" stroke-opacity="0.35" stroke-dasharray="6 7" stroke-width="2"/>
+  <circle cx="130" cy="211" r="5" fill="#dce9ff" opacity="0.55"/>
+  <circle cx="176" cy="211" r="4" fill="#dce9ff" opacity="0.4"/>
+  <circle cx="486" cy="211" r="4.5" fill="#dce9ff" opacity="0.45"/>
+
+  <!-- cooling: small downward chevrons -->
+  <path d="M310 108 L320 118 L330 108" fill="none" stroke="#9aa0aa" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" opacity="0.55"/>
+  <path d="M310 174 L320 184 L330 174" fill="none" stroke="#9aa0aa" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" opacity="0.55"/>
+
+  <!-- cue: recall from the cold store back into the hot layer -->
+  <path d="M120 232 C 96 150, 150 96, 214 80" fill="none" stroke="url(#cue)" stroke-width="3.5" stroke-linecap="round"/>
+  <path d="M214 80 L199 74 M214 80 L205 92" fill="none" stroke="#f0a63c" stroke-width="3.5" stroke-linecap="round"/>
+  <circle cx="120" cy="232" r="5" fill="#ffd166"/>
+</svg>
