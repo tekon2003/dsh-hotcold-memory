@@ -146,7 +146,7 @@ export const Config = z
         .description('抓取哪些内容进归档。'),
       shrink: z
         .object({
-          mode: z.union([z.const('auto'), z.const('off'), z.const('force')]).default('auto').description('auto：检测到其他压缩实现时跳过；off：从不缩容；force：总是落地 checkpoint。'),
+          mode: z.union([z.const('auto'), z.const('off'), z.const('force')]).default('auto').description('auto：没有别的 DSH 压缩实现时自己落地（不依赖其他插件）；off：从不缩容；force：总是落地 checkpoint。'),
           triggerTokens: z.number().default(16000).description('表面超过多少 token 才考虑缩容。'),
           retainTokens: z.number().default(4000).description('缩容后至少保留最近多少 token 的原文。'),
           checkpointMaxChars: z.number().default(600).description('checkpoint 摘要的最大字符数。'),
@@ -155,6 +155,24 @@ export const Config = z
       debug: z.boolean().default(false).description('输出调试日志。'),
     })
   : undefined
+
+export const FOREIGN_COMPRESSOR_WARNING =
+  '检测到 billion-context：两边都做压缩时建议只保留一个，或把 shrink.mode 设为 off'
+
+/**
+ * Decide whether this turn may land its own checkpoint.
+ *
+ * A wire-level compressor (billion-context) is *not* a DSH compaction provider:
+ * it never blocks us, it only earns a warning. Only a real `compaction` provider
+ * means the Host already owns shrinking.
+ */
+export function shrinkDecision({ mode, hasProvider, hasForeignCompressor }) {
+  if (mode === 'off') return { land: false, reason: 'shrink disabled' }
+  const warning = hasForeignCompressor ? FOREIGN_COMPRESSOR_WARNING : ''
+  if (mode === 'force') return { land: true, warning }
+  if (hasProvider) return { land: false, reason: 'a DSH compaction provider is active', warning }
+  return { land: true, warning }
+}
 
 /** Score one archived entry against the user's cue. Age deliberately does not matter. */
 function cueScore(entry, cue, cueText) {
@@ -191,7 +209,7 @@ export function apply(ctx, rawConfig) {
   const disposers = new Map()
   const buffers = new Map()
   const turns = new Map()
-  const shrink = { status: 'idle', reason: '', at: 0, last: undefined }
+  const shrink = { status: 'idle', reason: '', at: 0, last: undefined, warning: '' }
   const lastSnapshot = { tokens: 0, entries: 0, recall: 0, at: 0 }
 
   const ready = store.init().catch((error) => {
@@ -287,14 +305,15 @@ export function apply(ctx, rawConfig) {
   async function maybeShrink(agent, snapshotText) {
     if (cfg.shrink.mode === 'off') return
     if (!snapshotText) return
-    if (globalThis.__BILI_DSH_COMPACTION_VERDICT__ === 'active') {
+    const decision = shrinkDecision({
+      mode: cfg.shrink.mode,
+      hasProvider: Boolean(ctx.get('compaction')),
+      hasForeignCompressor: globalThis.__BILI_DSH_COMPACTION_VERDICT__ === 'active',
+    })
+    shrink.warning = decision.warning ?? ''
+    if (!decision.land) {
       shrink.status = 'skipped'
-      shrink.reason = 'billion-context owns compression'
-      return
-    }
-    if (ctx.get('compaction') && cfg.shrink.mode !== 'force') {
-      shrink.status = 'skipped'
-      shrink.reason = 'another compaction provider is installed'
+      shrink.reason = decision.reason
       return
     }
     const session = agent.session
@@ -547,6 +566,7 @@ export function apply(ctx, rawConfig) {
               `固定事实 ${state.facts.length} 条 · 最近快照注入 ≈ ${lastSnapshot.tokens} tokens（上限 ${cfg.budget.total}）`,
               `本步相关记忆 ${lastSnapshot.entries} 条 · 线索召回 ${lastSnapshot.recall} 条`,
               shrinkLine,
+              ...(shrink.warning ? [`提示：${shrink.warning}`] : []),
               `数据目录：${store.dataDir}`,
             ].join('\n')
             return { kind: 'success', text }

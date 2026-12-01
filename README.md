@@ -51,10 +51,10 @@ E:\AI\DSH\default-workspace\dsh-hotcold-memory
 **C. 从 tarball 安装（分享给别人时最省事）**
 
 ```bash
-npm pack                    # 生成 dsh-hotcold-memory-0.2.0.tgz
+npm pack                    # 生成 dsh-hotcold-memory-0.3.0.tgz
 ```
 
-把 `.tgz` 发给对方，对方用 `install_bundle` 指向该文件即可（本机已实测可用：装好后 `name` 为 `dsh-hotcold-memory@0.2.0`，配置 schema 也被 Host 正常读取）。如果你的 DSH 版本不接受 tarball，解压后按方式 B 安装目录。
+把 `.tgz` 发给对方，对方用 `install_bundle` 指向该文件即可（本机已实测可用：装好后 `name` 为 `dsh-hotcold-memory@0.3.0`，配置 schema 也被 Host 正常读取）。如果你的 DSH 版本不接受 tarball，解压后按方式 B 安装目录。
 
 **D. 从 npm 安装（发布之后）**
 
@@ -63,7 +63,7 @@ npm login
 npm publish --access public     # 只有包作者需要执行
 ```
 
-对方 `install_bundle` 的 `target` 写 `dsh-hotcold-memory@0.2.0` 即可。
+对方 `install_bundle` 的 `target` 写 `dsh-hotcold-memory@0.3.0` 即可。
 
 > 不要手改 profile 的 `package.json` / `cordis.patch.yml`：`install_bundle` 会完成依赖与 bundle 选择。
 
@@ -112,13 +112,19 @@ debug: false
 - `proactive.enabled`：主动模式（情绪低落时主动提一件旧事），默认关闭。
 - `shrink.mode`：`auto` / `off` / `force`，见下一节。
 
-## 和 billion-context 的关系
+## 独立运行
 
-本 profile 里的压缩由 billion-context 接管（它会禁用 DSH 自带的 compaction）。两边同时落地 checkpoint 会破坏它的压缩底座，所以：
+本插件**自己完成压缩，不依赖任何其他插件**：超过 `shrink.triggerTokens` 后，它会把较早的对话通过 DSH 的 session-surface checkpoint 事务（`compaction/start → summary → user/message 替换 → end`）真正移出下一次模型请求，再把这些内容的记忆摘要留在系统提示里。
 
-- `shrink.mode` 默认 `auto`：检测到 `globalThis.__BILI_DSH_COMPACTION_VERDICT__ === 'active'`（或 `compaction` 服务已存在）时**跳过** DSH checkpoint；
-- 此时插件仍然做「全量归档 + 预算内热快照 + 线索召回」，只是不主动把旧对话从请求里移走——那部分交给 billion-context；
-- 想强制落地 checkpoint，把 `shrink.mode` 设为 `force`（请先关掉 billion-context，否则两边会打架）。
+`shrink.mode` 的三种取值：
+
+| 值 | 行为 |
+| --- | --- |
+| `auto`（默认） | 只要没有别的 *DSH compaction provider* 在跑，就自己落地 checkpoint；装了 billion-context 也不会再让位，只在 `/memory` 里给一条提示 |
+| `off` | 从不缩容，只做归档 / 注入 / 召回（升级前的老行为） |
+| `force` | 即使检测到别的 DSH 压缩实现也照样落地（调试用） |
+
+和 billion-context 的关系：它不是 DSH 的 compaction provider，而是直接改写请求体的 wire 级压缩器。两者同时压缩时建议**只保留一个**——想用本插件完成省 token，就关掉 billion-context；想留着它，就把 `shrink.mode` 设成 `off`，由它负责压缩、本插件只负责记忆。两者都开着可能触发它的「compression conflict」提示，但不影响归档与召回。
 
 ## 数据与隐私
 
@@ -131,12 +137,12 @@ debug: false
 ## 开发与验证
 
 ```bash
-node test/memory.test.js     # 单测（当前 14 个）
+node test/memory.test.js     # 单测（当前 19 个）
 node test/simulate.mjs       # 用假 Host 跑一遍 capture → 注入 → /memory
 npm pack --dry-run           # 核对打包内容
 ```
 
-已验证：14/14 单测通过；tarball 安装后 Host 读到 `dsh-hotcold-memory@0.2.0` 且 `Config` schema 正常；运行中的会话已能看到注入的记忆块（重启后才会切换到最新模块代码）。
+已验证：19/19 单测通过；tarball 安装后 Host 读到 `dsh-hotcold-memory@0.3.0` 且 `Config` schema 正常；运行中的会话已能看到注入的记忆块（重启后才会切换到最新模块代码）。
 
 注意：`node --test` 在本机沙箱里会因 spawn 限制报 `EPERM`，直接跑测试文件即可（同进程 runner）。
 
@@ -155,4 +161,4 @@ npm pack --dry-run           # 核对打包内容
 
 `dsh-hotcold-memory` adds hot/cold layered memory to DeepSeek Harness: archive every turn, cool old events down, inject a budgeted <=1600-token snapshot, and recall cold memories only when the user gives a cue.
 
-Install: point `plugin_manager` `install_bundle` at this directory, at the `npm pack` tarball, or at `dsh-hotcold-memory@0.2.0` after publishing. Restart DSH to load the new code. Then use `/memory`, `/memory dump`, `/memory rebuild`. Data stays local under `$DSH_HOME/companion-memory`.
+Install: point `plugin_manager` `install_bundle` at this directory, at the `npm pack` tarball, or at `dsh-hotcold-memory@0.3.0` after publishing. Restart DSH to load the new code. Then use `/memory`, `/memory dump`, `/memory rebuild`. Data stays local under `$DSH_HOME/companion-memory`.

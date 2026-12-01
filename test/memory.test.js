@@ -7,7 +7,7 @@ import { test } from 'node:test'
 import { estimateItemTokens, estimateTokens, packItems } from '../lib/budget.js'
 import { extractCues, extractEntities, extractFacts, moodOf, redact } from '../lib/extract.js'
 import { computeHeat, levelOf, refreshEntry } from '../lib/heat.js'
-import { pickShrinkRange } from '../lib/shrink.js'
+import { ownPairingBalanced, pickShrinkRange, runCheckpoint } from '../lib/shrink.js'
 import { MemoryStore } from '../lib/store.js'
 
 test('normalizeConfig fills defaults without drift', async () => {
@@ -224,4 +224,82 @@ test('rebuild restores the lifecycle clock so new turns keep cooling', async () 
   } finally {
     await rm(dir, { recursive: true, force: true })
   }
+})
+
+function recordingSession() {
+  const events = []
+  const session = {
+    ownEvents: () => events,
+    events: {},
+    surface: { nodes: [1] },
+    append(type, data, opts) {
+      const event = { seq: events.length + 1, type, data, opts }
+      events.push(event)
+      return event
+    },
+    deriveEventMessage: () => ({ role: 'user', content: [{ type: 'text', text: 'x'.repeat(40) }] }),
+  }
+  return session
+}
+
+const checkpointDeps = {
+  createUserMessage: (init) => ({ role: 'user', content: init.content, source: init.source }),
+  compactCheckpointSource: (id) => ({ kind: 'compaction-checkpoint', compactionId: id }),
+}
+
+test('local pairing fallback keeps cuts off an open tool call', () => {
+  const events = [
+    { seq: 1, type: 'user/message' },
+    { seq: 2, type: 'tool/call' },
+    { seq: 3, type: 'tool/result' },
+    { seq: 4, type: 'tool/call' },
+  ]
+  const session = { ownEvents: () => events }
+  assert.equal(ownPairingBalanced(session, 4, 'before'), true)
+  assert.equal(ownPairingBalanced(session, 4, 'after'), false)
+  assert.equal(ownPairingBalanced(session, 2, 'after'), false)
+})
+
+test('shrink decision works standalone and only yields to a real DSH provider', async () => {
+  const { shrinkDecision, FOREIGN_COMPRESSOR_WARNING } = await import('../index.js')
+  const auto = { mode: 'auto', hasProvider: false, hasForeignCompressor: false }
+  assert.equal(shrinkDecision(auto).land, true)
+
+  const withBili = shrinkDecision({ ...auto, hasForeignCompressor: true })
+  assert.equal(withBili.land, true, 'a wire-level compressor must not block the plugin')
+  assert.equal(withBili.warning, FOREIGN_COMPRESSOR_WARNING)
+
+  assert.equal(shrinkDecision({ ...auto, hasProvider: true }).land, false)
+  assert.equal(shrinkDecision({ ...auto, mode: 'off' }).land, false)
+  assert.equal(shrinkDecision({ ...auto, mode: 'force', hasProvider: true }).land, true)
+})
+
+test('checkpoint transaction appends the legal four-event sequence', async () => {
+  const session = recordingSession()
+  const range = { start: 1, end: 2, keepFrom: 3, shadowedSeqs: [1, 2], shadowedTokenCount: 500 }
+  const result = await runCheckpoint({ session, deps: checkpointDeps, range, summaryText: '旧事摘要' })
+  assert.equal(session.ownEvents().map((event) => event.type).join(','), 'compaction/start,compaction/summary,user/message,compaction/end')
+  const replace = session.ownEvents()[2]
+  assert.deepEqual(replace.opts.surfaceOp, { op: 'replace', startSeq: 1, endSeq: 2 })
+  assert.deepEqual(replace.opts.sourceEventSeqs.slice(0, 2), [1, 2])
+  assert.equal(result.checkpointTokens < result.shadowedTokenCount, true)
+})
+
+test('an oversized checkpoint never touches the session log', async () => {
+  const session = recordingSession()
+  const range = { start: 1, end: 2, keepFrom: 3, shadowedSeqs: [1, 2], shadowedTokenCount: 1 }
+  await assert.rejects(runCheckpoint({ session, deps: checkpointDeps, range, summaryText: '很长的摘要' }), /checkpoint-not-smaller/)
+  assert.equal(session.ownEvents().length, 0)
+})
+
+test('a failed replacement still releases the compaction lock', async () => {
+  const session = recordingSession()
+  const append = session.append.bind(session)
+  session.append = (type, data, opts) => {
+    if (type === 'user/message') throw new Error('surface-rejected')
+    return append(type, data, opts)
+  }
+  const range = { start: 1, end: 2, keepFrom: 3, shadowedSeqs: [1, 2], shadowedTokenCount: 500 }
+  await assert.rejects(runCheckpoint({ session, deps: checkpointDeps, range, summaryText: '摘要' }), /surface-rejected/)
+  assert.equal(session.ownEvents().map((event) => event.type).join(','), 'compaction/start,compaction/summary,compaction/end')
 })

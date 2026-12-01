@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "分层记忆",
-    "description": "把每一轮对话全量归档，旧事逐级降温进冷库；每次请求只注入 ≤1600 token 的热记忆快照，只有用户给出地点/人物/物品/时间线索时才按需召回。装好后输入 /memory 查看记忆状态、/memory dump 看最近归档、/memory rebuild 从归档重建。记忆只存在本机 $DSH_HOME/companion-memory，删除该目录即清空；关闭插件后不再归档和注入，已存数据保留。",
+    "description": "把每一轮对话全量归档，旧事逐级降温进冷库；每次请求只注入 ≤1600 token 的热记忆快照，只有用户给出地点/人物/物品/时间线索时才按需召回。装好后输入 /memory 查看记忆状态、/memory dump 看最近归档、/memory rebuild 从归档重建。记忆只存在本机 $DSH_HOME/companion-memory，删除该目录即清空；关闭插件后不再归档和注入，已存数据保留。插件自带缩容，不依赖 billion-context 或其他压缩插件。",
     "detail": "docs/DETAIL.zh.md"
   }
 }
