@@ -18,7 +18,7 @@ import { compareHot, refreshEntry } from './lib/heat.js'
 import { renderSnapshot } from './lib/render.js'
 import { loadShrinkDeps, openCompactionLock, pickShrinkRange, runCheckpoint, surfaceTokens } from './lib/shrink.js'
 import { MemoryStore } from './lib/store.js'
-import { contentText, eventData, isUserAuthored, messageText } from './lib/units.js'
+import { contentText, eventData, isSyntheticUserText, isUserAuthored, messageText } from './lib/units.js'
 
 export const name = 'hotcold-memory'
 
@@ -433,11 +433,15 @@ export function apply(ctx, rawConfig) {
       }
       if (event.type === 'user/message') {
         if (!isUserAuthored(data)) return
+        const userText = messageText(data)
+        // Injected memory blocks, persona preambles and compaction preambles masquerade
+        // as user turns; archiving them feeds our own output back into extraction.
+        if (isSyntheticUserText(userText)) return
         flushBuffer(sessionId)
         buffers.set(sessionId, {
           turn: turns.get(sessionId) ?? 0,
           userSeq: event.seq,
-          userText: messageText(data),
+          userText,
           assistantText: '',
           toolNames: new Set(),
           lastSeq: event.seq,

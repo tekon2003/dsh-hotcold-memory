@@ -142,7 +142,11 @@ node test/simulate.mjs       # 用假 Host 跑一遍 capture → 注入 → /mem
 npm pack --dry-run           # 核对打包内容
 ```
 
-已验证：19/19 单测通过；tarball 安装后 Host 读到 `dsh-hotcold-memory@0.3.0` 且 `Config` schema 正常；运行中的会话已能看到注入的记忆块（重启后才会切换到最新模块代码）。
+已验证：26/26 单测通过（`node test/memory.test.js`）；tarball 安装后 Host 读到 `dsh-hotcold-memory@0.3.2`；安装后在真实会话里看到注入块生效，并据此抓到并修掉了「自污染」循环（见下）。
+
+### 关于合成消息（0.3.2）
+
+注入的记忆块、人格/时间前言、压缩归档前言都带着 `source.kind == 'user'`，只靠来源判断会把它们当用户发言重新归档，形成「还没完：- 还没完：」套娃，并且把人格设定当成记忆。0.3.2 起 `capture` 会先过 `isSyntheticUserText()`，命中直接跳过；`state.json` 载入时自动做一次幂等净化；`rebuild` 重放 archive 时同样跳过这些记录。
 
 注意：`node --test` 在本机沙箱里会因 spawn 限制报 `EPERM`，直接跑测试文件即可（同进程 runner）。
 

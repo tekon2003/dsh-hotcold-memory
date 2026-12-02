@@ -136,6 +136,26 @@ test('shrink range cuts immediately before a user message', () => {
   assert.deepEqual(range.shadowedSeqs, [1, 2, 3, 4, 5, 6])
 })
 
+test('shrink range never shadows the protected system head', () => {
+  const session = fakeSession([
+    'system/message',
+    'user/message',
+    'assistant/message',
+    'user/message',
+    'assistant/message',
+    'user/message',
+    'assistant/message',
+    'user/message',
+    'assistant/message',
+  ])
+  const deps = { toolPairingBalancedBefore: () => true, toolPairingBalancedAfter: () => true }
+  const range = pickShrinkRange(session, { retainTokens: 10, deps })
+  assert.ok(range)
+  assert.equal(range.start, 2)
+  assert.equal(range.shadowedSeqs[0], 2)
+  assert.ok(!range.shadowedSeqs.includes(1), 'system message must never be shadowed')
+})
+
 test('shrink range skips when the surface is too small', () => {
   const session = fakeSession(['user/message', 'assistant/message'])
   const deps = { toolPairingBalancedBefore: () => true, toolPairingBalancedAfter: () => true }
@@ -243,8 +263,8 @@ function recordingSession() {
 }
 
 const checkpointDeps = {
-  createUserMessage: (init) => ({ role: 'user', content: init.content, source: init.source }),
-  compactCheckpointSource: (id) => ({ kind: 'compaction-checkpoint', compactionId: id }),
+  createUserMessage: (init) => ({ id: `msg-${Math.random()}`, role: 'user', content: init.content, source: init.source }),
+  compactCheckpointSource: (id) => ({ kind: 'compact-checkpoint', compactionId: id }),
 }
 
 test('local pairing fallback keeps cuts off an open tool call', () => {
@@ -285,11 +305,40 @@ test('checkpoint transaction appends the legal four-event sequence', async () =>
   assert.equal(result.checkpointTokens < result.shadowedTokenCount, true)
 })
 
+test('fallback checkpoint message carries the id the session loader requires', async () => {
+  // Runs with the core modules absent so the local fallbacks are exercised: a
+  // checkpoint user message without an id makes the persisted log unloadable
+  // (`lacks an identified message`).
+  const { loadShrinkDeps } = await import('../lib/shrink.js')
+  const deps = await loadShrinkDeps()
+  const message = deps.createUserMessage({
+    content: [{ type: 'text', text: '旧事摘要' }],
+    source: deps.compactCheckpointSource('c1'),
+  })
+  assert.equal(message.role, 'user')
+  assert.equal(typeof message.id, 'string')
+  assert.equal(message.id.length > 0, true)
+  assert.deepEqual(message.source, { kind: 'compact-checkpoint', compactionId: 'c1' })
+  assert.notEqual(deps.createUserMessage({ content: [] }).id, deps.createUserMessage({ content: [] }).id)
+})
+
 test('an oversized checkpoint never touches the session log', async () => {
   const session = recordingSession()
   const range = { start: 1, end: 2, keepFrom: 3, shadowedSeqs: [1, 2], shadowedTokenCount: 1 }
   await assert.rejects(runCheckpoint({ session, deps: checkpointDeps, range, summaryText: '很长的摘要' }), /checkpoint-not-smaller/)
   assert.equal(session.ownEvents().length, 0)
+})
+
+test('a checkpoint never shadows the protected system head', async () => {
+  const session = recordingSession()
+  session.events = { 1: { seq: 1, type: 'system/message' } }
+  session.surface = { nodes: [1, 2, 3] }
+  const range = { start: 1, end: 2, keepFrom: 3, shadowedSeqs: [1, 2], shadowedTokenCount: 500 }
+  await assert.rejects(
+    runCheckpoint({ session, deps: checkpointDeps, range, summaryText: '旧事摘要' }),
+    /range-shadows-protected-head/,
+  )
+  assert.equal(session.ownEvents().length, 0, 'a rejected range must not write any event')
 })
 
 test('a failed replacement still releases the compaction lock', async () => {
@@ -302,4 +351,87 @@ test('a failed replacement still releases the compaction lock', async () => {
   const range = { start: 1, end: 2, keepFrom: 3, shadowedSeqs: [1, 2], shadowedTokenCount: 500 }
   await assert.rejects(runCheckpoint({ session, deps: checkpointDeps, range, summaryText: '摘要' }), /surface-rejected/)
   assert.equal(session.ownEvents().map((event) => event.type).join(','), 'compaction/start,compaction/summary,compaction/end')
+})
+
+test('synthetic user turns are rejected before capture', async () => {
+  const { isSyntheticUserText } = await import('../lib/units.js')
+  assert.equal(isSyntheticUserText('关于我们的记忆\n· 固定事实\n  - 喜欢：鲸鲸'), true)
+  assert.equal(isSyntheticUserText('（更早的对话已归档为长期记忆。'), true)
+  assert.equal(isSyntheticUserText('【当前时间】2026/12/2 13:08:30（Asia/Shanghai）\n【当前角色】傲娇助手'), true)
+  assert.equal(isSyntheticUserText('[Compressed conversation section]'), true)
+  assert.equal(isSyntheticUserText('今天午饭吃了韭黄炒蛋'), false)
+  assert.equal(isSyntheticUserText(''), false)
+})
+
+test('capture ignores injected blocks and stores real turns', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'hotcold-synth-'))
+  try {
+    const store = new MemoryStore({ dataDir: dir })
+    await store.init()
+    const cfg = { capture: { maxChars: 4000 }, budget: { factsMax: 4 }, continuity: { maxItems: 3, versionsMax: 3 }, lifecycle: { archiveMax: 5000 } }
+    await store.capture({ sessionId: 's1', unit: { turn: 1, userSeq: 1, userText: '关于我们的记忆\n· 固定事实' }, cfg })
+    await store.capture({ sessionId: 's1', unit: { turn: 2, userSeq: 2, userText: '我叫小林，住在西安市' }, cfg })
+    assert.equal(store.state.entries.length, 1)
+    assert.ok(store.state.entries[0].detail.includes('小林'))
+    assert.equal(store.state.facts[0].text.startsWith('名字：'), true)
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('sanitizeState scrubs a polluted snapshot idempotently', async () => {
+  const { sanitizeState } = await import('../lib/store.js')
+  const state = {
+    facts: [{ kind: '喜欢', text: '喜欢：鲸鲸' }, { kind: '喜欢', text: '还没完：- 还没完：- 还没完：' }],
+    continuity: { focus: '（更早的对话已归档为长期记忆。', openThreads: ['- 还没完：- 还没完：快十点了', '快十点了', '【当前时间】2026/12/2'], versions: [{ text: '【当前角色】傲娇助手', turn: 3 }] },
+    entries: [
+      { id: 'a', title: '（更早的对话已归档为长期记忆。', summary: '（已收尾', detail: '洗完了记得擦干手。' },
+      { id: 'b', title: '午饭', summary: '吃了韭黄炒蛋', detail: '午饭吃了韭黄炒蛋' },
+    ],
+    watermarks: {},
+    stats: {},
+  }
+  assert.equal(sanitizeState(state), true)
+  assert.equal(state.entries.length, 1)
+  assert.equal(state.entries[0].id, 'b')
+  assert.deepEqual(state.facts.map((f) => f.text), ['喜欢：鲸鲸'])
+  assert.equal(state.continuity.focus, '')
+  assert.deepEqual(state.continuity.openThreads, ['快十点了'])
+  assert.deepEqual(state.continuity.versions, [])
+  assert.equal(sanitizeState(state), false, 'second pass must be a no-op')
+})
+
+test('store load sanitizes a polluted snapshot and rebuild skips synthetic archive lines', async () => {
+  const { mkdir, writeFile } = await import('node:fs/promises')
+  const dir = await mkdtemp(join(tmpdir(), 'hotcold-load-'))
+  try {
+    const archive = join(dir, 'archive')
+    await mkdir(archive, { recursive: true })
+    const synthetic = JSON.stringify({ v: 1, sessionId: 's1', turn: 1, clock: 1, userSeq: 1, userText: '关于我们的记忆\n· 固定事实', assistantText: '' })
+    const real = JSON.stringify({ v: 1, sessionId: 's1', turn: 2, clock: 2, userSeq: 2, userText: '晚上吃了拉面', assistantText: '好吃吗？' })
+    await writeFile(join(archive, 's1.jsonl'), `${synthetic}\n${real}\n`, 'utf8')
+
+    // Polluted snapshot: sanitize on load.
+    await writeFile(join(dir, 'state.json'), JSON.stringify({
+      entries: [{ id: 'x', title: '【当前角色】傲娇助手', summary: '（已收尾', detail: '【当前时间】2026/12/2' }],
+      facts: [{ kind: '喜欢', text: '还没完：- 还没完：' }],
+      continuity: { focus: '（更早的对话已归档为长期记忆。', openThreads: ['- 还没完：- 还没完：快十点了'], versions: [] },
+      watermarks: {}, stats: {},
+    }), 'utf8')
+    const store = new MemoryStore({ dataDir: dir })
+    await store.init()
+    assert.equal(store.state.entries.length, 0)
+    assert.deepEqual(store.state.facts, [])
+    assert.equal(store.state.continuity.focus, '')
+    assert.deepEqual(store.state.continuity.openThreads, ['快十点了'], 'chain prefixes are stripped, payload kept')
+
+    // Rebuild from archive must drop the synthetic line.
+    await rm(join(dir, 'state.json'), { force: true })
+    const rebuilt = new MemoryStore({ dataDir: dir })
+    await rebuilt.init()
+    assert.equal(rebuilt.state.entries.length, 1)
+    assert.ok(rebuilt.state.entries[0].detail.includes('拉面'))
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
 })

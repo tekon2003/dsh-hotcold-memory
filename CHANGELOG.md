@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.3.2
+
+修复「自污染」：插件把自己的注入内容当成用户发言重新归档。
+
+- 注入的记忆块、人格/时间前言、压缩归档前言都带 `source.kind == "user"`，此前会被当作真实用户回合收进记忆，于是快照里长出一条条「还没完：- 还没完：」套娃，人格设定也被当成用户的固定事实。0.3.2 起 `lib/units.js` 新增 `isSyntheticUserText()`，`capture` 在归档前先按特征串（`关于我们的记忆`、`【当前时间】`、`（更早的对话已归档为长期记忆`、`[Compressed conversation section]` 等）跳过合成消息。
+- `lib/store.js` 新增 `sanitizeState()`：`state.json` 载入时幂等净化，剔除被污染的历史条目、含「还没完」的事实与焦点、以及 `还没完：` 前缀链；`rebuild` 重放 archive 时同样跳过合成记录，避免重建把脏数据复活。
+- 测试 21 → 26：合成消息过滤、注入块不被归档、幂等净化、载入时净化 + rebuild 跳过。
+
+## 0.3.1
+
+修复 checkpoint 会把系统提示词遮蔽、导致会话日志再也无法加载的问题：
+
+- `pickShrinkRange()` 现在从第一个**非 system** surface 节点开始选段（`startIdx`），不再把 `nodes[0]`（DSH 会话的 system prompt、v4 格式的 protected head）纳入 `shadowedSeqs`。此前每次缩容都会写出 `shadowedRange.start = <system seq>`，v4 校验报 `compaction cannot shadow the protected system head`，整个 session 历史无法加载。
+- `runCheckpoint()` 增加前置守卫：若 span 仍包含受保护的 system head，直接抛 `range-shadows-protected-head`，在写 `compaction/start` 之前就失败，避免留下"summary 已落盘、replace 被拒"的死压缩事件。
+- 测试 20 → 21：新增受保护 head 的选段用例与拒绝写入用例。
+
 ## 0.3.0
 
 独立运行版本：
