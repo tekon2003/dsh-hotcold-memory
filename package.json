@@ -1,6 +1,6 @@
 {
   "name": "dsh-hotcold-memory",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "type": "module",
   "description": "Hot/cold layered companion memory for DeepSeek Harness: archive every turn, cool old events down, inject a budgeted 1600-token snapshot, and recall from the cold store only when the user gives a cue.",
   "license": "MIT",

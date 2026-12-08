@@ -435,3 +435,69 @@ test('store load sanitizes a polluted snapshot and rebuild skips synthetic archi
     await rm(dir, { recursive: true, force: true })
   }
 })
+
+test('session sources map channel prefixes', async () => {
+  const { sessionSourceKind } = await import('../lib/units.js')
+  assert.equal(sessionSourceKind('onebot-group-123'), 'qq-group')
+  assert.equal(sessionSourceKind('onebot-456'), 'qq-private')
+  assert.equal(sessionSourceKind('web-abc'), 'web')
+  assert.equal(sessionSourceKind(undefined), 'web')
+})
+
+test('group entries are capped in the hot snapshot, other channels are not', async () => {
+  const { capGroupEntries } = await import('../index.js')
+  const entries = [
+    { id: 'a', source: 'qq-group' },
+    { id: 'b', source: 'web' },
+    { id: 'c', source: 'qq-group' },
+    { id: 'd', source: 'qq-group' },
+  ]
+  assert.deepEqual(capGroupEntries(entries, 2).map((entry) => entry.id), ['a', 'b', 'c'])
+  assert.equal(capGroupEntries(entries, 0).length, 4)
+  assert.equal(capGroupEntries(entries, -1).length, 4)
+})
+
+test('qq captures keep their channel tag through archive rebuild', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'hotcold-qq-'))
+  const cfg = {
+    capture: { maxChars: 4000 },
+    lifecycle: { summarizeTurns: 8, coldTurns: 30, coldHeat: 0.2, recencyTurns: 24, mentionNorm: 8, archiveMax: 5000 },
+    budget: { factsMax: 4 },
+    continuity: { maxItems: 3, versionsMax: 3 },
+  }
+  try {
+    const store = new MemoryStore({ dataDir: dir, getConfig: () => cfg })
+    await store.init()
+    await store.capture({
+      sessionId: 'onebot-group-42',
+      unit: { turn: 1, userSeq: 1, userText: '群里在聊今晚吃火锅。', assistantText: '火锅好耶。' },
+      cfg,
+    })
+    await store.flush()
+    assert.equal(store.state.entries[0].source, 'qq-group')
+
+    const rebuilt = new MemoryStore({ dataDir: dir, getConfig: () => cfg })
+    await rebuilt.init()
+    await rebuilt.rebuildFromArchive(cfg)
+    assert.equal(rebuilt.state.entries[0].source, 'qq-group')
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('capture gate follows capture.sources per channel', async () => {
+  const { captureChannelAllowed } = await import('../index.js')
+  const both = { capture: { sources: ['web', 'qq'] } }
+  assert.equal(captureChannelAllowed('web-1', both), true)
+  assert.equal(captureChannelAllowed('onebot-group-1', both), true)
+  assert.equal(captureChannelAllowed('onebot-7', both), true)
+
+  const webOnly = { capture: { sources: ['web'] } }
+  assert.equal(captureChannelAllowed('web-1', webOnly), true)
+  assert.equal(captureChannelAllowed('onebot-group-1', webOnly), false)
+  assert.equal(captureChannelAllowed('onebot-7', webOnly), false)
+
+  const qqOnly = { capture: { sources: ['qq'] } }
+  assert.equal(captureChannelAllowed('web-1', qqOnly), false)
+  assert.equal(captureChannelAllowed('onebot-7', qqOnly), true)
+})

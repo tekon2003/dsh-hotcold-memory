@@ -18,7 +18,7 @@ import { compareHot, refreshEntry } from './lib/heat.js'
 import { renderSnapshot } from './lib/render.js'
 import { loadShrinkDeps, openCompactionLock, pickShrinkRange, runCheckpoint, surfaceTokens } from './lib/shrink.js'
 import { MemoryStore } from './lib/store.js'
-import { contentText, eventData, isSyntheticUserText, isUserAuthored, messageText } from './lib/units.js'
+import { contentText, eventData, isSyntheticUserText, isUserAuthored, messageText, sessionSourceKind } from './lib/units.js'
 
 export const name = 'hotcold-memory'
 
@@ -44,6 +44,9 @@ export const DEFAULTS = {
     perTopic: 2,
     recall: 480,
     recallMax: 3,
+    // QQ group talk is noisy; only this many group lines may enter the hot
+    // snapshot, so the channel the user actually chats in does not get drowned.
+    qqGroupMax: 2,
   },
   lifecycle: {
     summarizeTurns: 8,
@@ -56,7 +59,19 @@ export const DEFAULTS = {
   continuity: { enabled: true, maxItems: 3, versionsMax: 3 },
   recall: { enabled: true, minScore: 0.35, askClarify: true, aliases: [] },
   proactive: { enabled: false, moodWords: [] },
-  capture: { maxChars: 4000, toolOutputs: false, sessions: 'main' },
+  capture: {
+    maxChars: 4000,
+    toolOutputs: false,
+    sessions: 'main',
+    // Which IM channels feed long-term memory. Web/CLI and QQ are captured by
+    // default; dropping 'qq' keeps a busy group bot out of the companion's arc.
+    sources: ['web', 'qq'],
+  },
+  inject: {
+    // Sessions that must not receive the hot snapshot (and pay its tokens).
+    // Prefix match on session id; group chats are noise, private chat is home.
+    sessionExcludePrefixes: ['onebot-group-'],
+  },
   shrink: { mode: 'auto', triggerTokens: 16000, retainTokens: 4000, checkpointMaxChars: 600 },
   debug: false,
 }
@@ -104,6 +119,7 @@ export const Config = z
           perTopic: z.number().default(2).description('同一话题最多几条相关记忆。'),
           recall: z.number().default(480).description('线索召回分区上限。'),
           recallMax: z.number().default(3).description('每次最多召回几条冷库记忆。'),
+          qqGroupMax: z.number().default(2).description('QQ 群聊的记忆最多进快照几条（私聊/网页不受限）。'),
         })
         .description('按分区硬预算，不互相借用，用不满就留白。'),
       lifecycle: z
@@ -142,8 +158,17 @@ export const Config = z
           maxChars: z.number().default(4000).description('单条消息入库前的截断长度。'),
           toolOutputs: z.boolean().default(false).description('是否把工具输出也算进归档（默认不算）。'),
           sessions: z.union([z.const('main'), z.const('all')]).default('main').description('只记主会话，还是连子代理一起记。'),
+          sources: z.array(z.string()).default(['web', 'qq']).description('哪些渠道进长期记忆：web、qq（私聊和群聊都算 qq）。'),
         })
         .description('抓取哪些内容进归档。'),
+      inject: z
+        .object({
+          sessionExcludePrefixes: z
+            .array(z.string())
+            .default(['onebot-group-'])
+            .description('这些前缀的会话不注入热快照（默认排除 QQ 群聊，省 token）。'),
+        })
+        .description('快照注入策略。'),
       shrink: z
         .object({
           mode: z.union([z.const('auto'), z.const('off'), z.const('force')]).default('auto').description('auto：没有别的 DSH 压缩实现时自己落地（不依赖其他插件）；off：从不缩容；force：总是落地 checkpoint。'),
@@ -200,6 +225,30 @@ function entryText(entry) {
   return entry.summary && entry.summary !== entry.title ? entry.summary : entry.detail || entry.title
 }
 
+/**
+ * Whether a session's channel is allowed to feed long-term memory. Web/CLI is
+ * the default; QQ (private and group) is opt-out via capture.sources.
+ */
+export function captureChannelAllowed(sessionId, cfg) {
+  const channel = sessionSourceKind(sessionId) === 'web' ? 'web' : 'qq'
+  return (cfg.capture?.sources ?? ['web', 'qq']).includes(channel)
+}
+
+/**
+ * Keep a hot snapshot from being drowned by group chat: at most `maxGroup`
+ * entries that came from a QQ group survive the sort. Other channels are
+ * untouched.
+ */
+export function capGroupEntries(list, maxGroup) {
+  if (!(maxGroup > 0)) return list
+  let used = 0
+  return list.filter((entry) => {
+    if (entry.source !== 'qq-group') return true
+    used += 1
+    return used <= maxGroup
+  })
+}
+
 export function apply(ctx, rawConfig) {
   const cfg = normalizeConfig(rawConfig)
   if (!cfg.enabled) return
@@ -247,7 +296,7 @@ export function apply(ctx, rawConfig) {
     const continuityCost = parts.continuity.reduce((sum, line) => sum + estimateItemTokens(line), 0)
     const activeBudget = Math.max(0, cfg.budget.active - continuityCost)
 
-    const hot = state.entries.filter((entry) => entry.level !== 'cold').sort(compareHot)
+    const hot = capGroupEntries(state.entries.filter((entry) => entry.level !== 'cold').sort(compareHot), cfg.budget.qqGroupMax)
     const packed = packItems(hot, {
       budgetTokens: activeBudget,
       maxItems: cfg.budget.activeMax,
@@ -367,8 +416,20 @@ export function apply(ctx, rawConfig) {
 
   // ------------------------------------------------------------ per-agent UI
 
+  const excludedAgents = new Set()
+
   function attachAgent(agent) {
     if (!agent || disposers.has(agent.id)) return
+    const agentSessionId = String(agent.session?.id ?? agent.id ?? '')
+    const excluded =
+      excludedAgents.has(agent.id) ||
+      (cfg.inject?.sessionExcludePrefixes ?? []).some((prefix) => prefix && agentSessionId.startsWith(prefix))
+    if (excluded) {
+      // Group chats: archive-only, no snapshot — the tokens would be spent on
+      // noise and every member would see the companion's private continuity.
+      excludedAgents.add(agent.id)
+      return
+    }
     const prompt = agent.ctx?.get?.('systemPrompt')
     if (!prompt?.context) return
     const snapshot = { text: '' }
@@ -426,6 +487,7 @@ export function apply(ctx, rawConfig) {
       if (cfg.capture.sessions === 'main' && isSubagent) return
       const data = eventData(event)
       const sessionId = session.id
+      if (!captureChannelAllowed(sessionId, cfg)) return
 
       if (event.type === 'turn/start') {
         turns.set(sessionId, typeof data?.turn === 'number' ? data.turn : 0)

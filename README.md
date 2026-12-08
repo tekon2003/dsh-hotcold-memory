@@ -77,12 +77,13 @@ token 估算：`ceil(中文 1.0 + 其它 0.28)`，每条渲染再加约 3 token 
 enabled: true
 dataDir: ''              # 留空 = $DSH_HOME/companion-memory
 contextOrder: 100
-budget: { total: 1600, facts: 160, factsMax: 4, active: 960, activeMax: 8, perTopic: 2, recall: 480, recallMax: 3 }
+budget: { total: 1600, facts: 160, factsMax: 4, active: 960, activeMax: 8, perTopic: 2, recall: 480, recallMax: 3, qqGroupMax: 2 }
 lifecycle: { summarizeTurns: 8, coldTurns: 30, coldHeat: 0.2, recencyTurns: 24, mentionNorm: 8, archiveMax: 5000 }
 continuity: { enabled: true, maxItems: 3, versionsMax: 3 }
 recall: { enabled: true, minScore: 0.35, askClarify: true, aliases: [] }
 proactive: { enabled: false, moodWords: [] }
-capture: { maxChars: 4000, toolOutputs: false, sessions: main }
+capture: { maxChars: 4000, toolOutputs: false, sessions: main, sources: [web, qq] }
+inject: { sessionExcludePrefixes: [onebot-group-] }
 shrink: { mode: auto, triggerTokens: 16000, retainTokens: 4000, checkpointMaxChars: 600 }
 debug: false
 ```
@@ -94,6 +95,9 @@ debug: false
 - `recall.aliases`：给地点/人物加常用叫法，提高召回命中。
 - `proactive.enabled`：主动模式（情绪低落时主动提一件旧事），默认关闭。
 - `shrink.mode`：`auto` / `off` / `force`，见下一节。
+- `capture.sources`：哪些渠道进长期记忆。默认 `[web, qq]`；写 `[web]` 就不收 QQ，免得群消息淹没主线。
+- `inject.sessionExcludePrefixes`：这些前缀的会话只归档、不注入热快照（默认排除 QQ 群聊，省 token 也不让群里看到私密连续性）。
+- `budget.qqGroupMax`：群聊记忆最多进快照几条（默认 2）。
 
 ## 独立运行
 
