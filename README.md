@@ -28,7 +28,7 @@
 
 ## 安装
 
-四种方式，任选其一。装完**需要重启 DSH** 才会加载新代码（替换已安装插件时代码不会热更）。
+两种方式，任选其一。装完**需要重启 DSH** 才会加载新代码（替换已安装插件时代码不会热更）。
 
 **A. 从 GitHub 安装（推荐）**
 
@@ -47,23 +47,6 @@ E:\AI\DSH\default-workspace\dsh-hotcold-memory
 ```
 
 也可以打开 **Plugins** 页面 → **Add plugin** → 选择本地目录。
-
-**C. 从 tarball 安装（分享给别人时最省事）**
-
-```bash
-npm pack                    # 生成 dsh-hotcold-memory-0.3.0.tgz
-```
-
-把 `.tgz` 发给对方，对方用 `install_bundle` 指向该文件即可（本机已实测可用：装好后 `name` 为 `dsh-hotcold-memory@0.3.0`，配置 schema 也被 Host 正常读取）。如果你的 DSH 版本不接受 tarball，解压后按方式 B 安装目录。
-
-**D. 从 npm 安装（发布之后）**
-
-```bash
-npm login
-npm publish --access public     # 只有包作者需要执行
-```
-
-对方 `install_bundle` 的 `target` 写 `dsh-hotcold-memory@0.3.0` 即可。
 
 > 不要手改 profile 的 `package.json` / `cordis.patch.yml`：`install_bundle` 会完成依赖与 bundle 选择。
 
@@ -137,12 +120,11 @@ debug: false
 ## 开发与验证
 
 ```bash
-node test/memory.test.js     # 单测（当前 19 个）
+node test/memory.test.js     # 单测（当前 26 个）
 node test/simulate.mjs       # 用假 Host 跑一遍 capture → 注入 → /memory
-npm pack --dry-run           # 核对打包内容
 ```
 
-已验证：26/26 单测通过（`node test/memory.test.js`）；tarball 安装后 Host 读到 `dsh-hotcold-memory@0.3.2`；安装后在真实会话里看到注入块生效，并据此抓到并修掉了「自污染」循环（见下）。
+已验证：26/26 单测通过（`node test/memory.test.js`）；安装后 Host 读到 `dsh-hotcold-memory@0.3.2`；安装后在真实会话里看到注入块生效，并据此抓到并修掉了「自污染」循环（见下）。
 
 ### 关于合成消息（0.3.2）
 
@@ -165,4 +147,4 @@ npm pack --dry-run           # 核对打包内容
 
 `dsh-hotcold-memory` adds hot/cold layered memory to DeepSeek Harness: archive every turn, cool old events down, inject a budgeted <=1600-token snapshot, and recall cold memories only when the user gives a cue.
 
-Install: point `plugin_manager` `install_bundle` at this directory, at the `npm pack` tarball, or at `dsh-hotcold-memory@0.3.0` after publishing. Restart DSH to load the new code. Then use `/memory`, `/memory dump`, `/memory rebuild`. Data stays local under `$DSH_HOME/companion-memory`.
+Install: point `plugin_manager` `install_bundle` at this directory or at `github:tekon2003/dsh-hotcold-memory`. Restart DSH to load the new code. Then use `/memory`, `/memory dump`, `/memory rebuild`. Data stays local under `$DSH_HOME/companion-memory`.
